@@ -45,6 +45,43 @@ func NewRaft(id int, peers []int) *Raft {
 	}
 }
 
+type RequestVoteArgs struct {
+	Term        int
+	CandidateId int
+}
+
+type RequestVoteReply struct {
+	Term        int
+	VoteGranted bool
+}
+
+func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
+	rf.mu.Lock()
+	defer rf.mu.Unlock()
+
+	if args.Term < rf.currentTerm {
+		reply.Term = rf.currentTerm
+		reply.VoteGranted = false
+		return
+	}
+
+	if args.Term > rf.currentTerm {
+		rf.currentTerm = args.Term
+		rf.role = Follower
+		rf.votedFor = -1
+	}
+
+	if rf.votedFor == -1 || rf.votedFor == args.CandidateId {
+		reply.Term = rf.currentTerm
+		reply.VoteGranted = true
+		rf.votedFor = args.CandidateId
+		return
+	}
+
+	reply.Term = rf.currentTerm
+	reply.VoteGranted = false
+}
+
 func main() {
 	fmt.Println("Raft Consensus Protocol")
 }
