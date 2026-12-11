@@ -45,65 +45,41 @@ RPC, Persistence & Testing     [██████░░░░]  3/5
 
 ---
 
-## Fundamental Understanding: Socratic Q&A Log
+## Fundamental Understanding: Study Questions
 
-### 1. Consensus & Quorums
-- **Why does Raft require a strict majority (e.g. 3/5) rather than all nodes or any minority?**
-  Waiting for all nodes sacrifices liveness when any server crashes or is partitioned; allowing a minority breaks safety because two disjoint minorities could commit conflicting data.
-- **Does Raft's majority rule protect against a malicious ("bad actor") node that lies?**
-  No. Raft is **crash-fault tolerant (CFT)**, not Byzantine-fault tolerant (BFT). It assumes nodes may crash, lag, or lose packets, but never lie or forge messages.
-- **In a 4-node cluster, what is the minimum quorum, how many failures can it survive, and why are odd numbers (3, 5, 7) preferred?**
-  A 4-node cluster requires a quorum of 3 and only tolerates 1 failure—the exact same fault tolerance as 3 nodes, while adding network overhead and risking a 2–2 split where neither side has a majority.
-- **Why is it mathematically guaranteed that a new election quorum knows about a previously committed write, and what happens if 3/5 nodes crash?**
-  By quorum intersection (Pigeonhole Principle), any two majorities of 3 out of 5 overlap by at least $3 + 3 - 5 = 1$ node. If 3/5 nodes crash, Raft prioritizes **safety over liveness** and refuses to commit new writes until a majority is restored.
-
-### 2. Go Basics & Concurrency
-- **Channel vs. `sync.Mutex`, and what happens without either?**
-  Channels pass ownership/messages between goroutines; `sync.Mutex` enforces mutual exclusion on shared state. Without synchronization, concurrent reads/writes cause data races.
-- **Why use a custom `type Role int` with `iota` instead of raw strings?**
-  Prevents compile-time typos, enforces type safety on function signatures, and ensures the zero value (`Follower`) is valid out of the box.
-- **What goes wrong if a goroutine holds `rf.mu.Lock()` across a blocking network RPC?**
-  It stalls all other goroutines on that node (incoming RPCs, timers, shutdown) and risks distributed deadlocks if two nodes call each other while holding locks. State must be snapshotted/updated under lock, unlocked *before* I/O, and re-locked to process replies.
-- **Why is `time.After(...)` inside a `for { select { ... } }` loop problematic, and what is the fix?**
-  It allocates a new timer on every iteration before the previous one expires. Using a single `time.NewTimer` with `defer timer.Stop()` and `timer.Reset(...)` avoids timer churn.
-- **Why must `NewRaft` initialize `votedFor: -1` and `log: []LogEntries{{Term: 0}}`?**
-  `0` is a valid node ID, so `votedFor` cannot default to `0`. A dummy entry at index `0` avoids `len(rf.log) - 1 == -1` panics and aligns 1-based Raft log indexing.
-- **How do we decouple `Raft` from the network for both in-memory tests and real TCP/RPC?**
-  Using a Go `interface` (`Transport`) exposing `SendRequestVote` and `SendAppendEntries`.
-- **In parallel `startElection()` vote goroutines, how do we prevent a data race on `votes` and a double transition to `Leader`?**
-  Acquire `rf.mu.Lock()`, verify `rf.role == Candidate && rf.currentTerm == args.Term`, increment `votes`, and transition `rf.role = Leader` once `votes > len(rf.peers)/2` so subsequent goroutines see `rf.role != Candidate` and exit.
-
-### 3. Leader Election & Terms
-- **What happens if all nodes boot with a fixed `150ms` election timeout?**
-  They all become Candidates simultaneously, vote for themselves, and enter a **split-vote livelock**. Randomizing election timeouts (e.g., `150ms–300ms`) breaks the symmetry.
-- **Under what conditions does a node grant a vote in `RequestVote`?**
-  Only if `args.Term >= rf.currentTerm`, `(rf.votedFor == -1 || rf.votedFor == args.CandidateId)` (idempotent for retries), and the candidate's log is at least as up-to-date.
-- **When should a Follower reset its election timer on `RequestVote`?**
-  Only when it **grants** the vote (`VoteGranted == true`), not when it rejects, so a stale candidate cannot starve a real election.
-- **What happens if a Candidate steps down to `Follower` and then receives a delayed `VoteGranted` reply?**
-  Without re-checking `rf.role == Candidate && rf.currentTerm == args.Term` under lock, it would count a stale vote and promote itself to `Leader`, causing split brain.
-
-### 4. Log Replication & Consistency
-- **Why does `AppendEntries` include `PrevLogIndex` and `PrevLogTerm`?**
-  To enforce Raft's **Log Matching** property—verifying the follower's log agrees with the leader's up to `PrevLogIndex` before appending.
-- **What happens when `PrevLogIndex`/`PrevLogTerm` fails?**
-  The follower replies `Success = false`. The leader decrements `nextIndex[peer]` until it finds the convergence point, and the follower drops conflicting entries from that point forward.
-- **Why must `AppendEntries` only truncate on a term conflict and clamp `commitIndex`?**
-  Unconditionally slicing `rf.log[:PrevLogIndex+1]` would erase valid entries on delayed/shorter RPCs. Setting `commitIndex = args.LeaderCommit` directly could move `commitIndex` backward or past `len(rf.log)-1`.
-- **Should `lastHeartbeat` be reset on `AppendEntries` even if `PrevLogIndex` mismatches?**
-  Yes—a mismatch means the follower is lagging, not that the leader is dead. Resetting `lastHeartbeat` prevents the follower's election timer from firing mid-backtrack and interrupting log repair.
-
-### 5. Safety & Commit Rules
-- **How does Raft compare two logs to decide which is more up-to-date?**
-  Compare `LastLogTerm` first (higher term wins); if equal, compare `LastLogIndex` (`>=` wins so identical logs can still elect a leader).
-- **Why can't a Leader commit an old-term entry directly by counting replicas (Figure 8)?**
-  A node with a higher-term entry at that index could still win a future election and overwrite it. Replicating a current-term entry to a majority first prevents that.
-
-### 6. RPC, Persistence & Testing
-- **What does `go test -race ./...` detect?**
-  Runtime data races (concurrent accesses to the same memory location with at least one write and no synchronization).
-- **What happens if `currentTerm`, `votedFor`, and `log` aren't persisted before replying to RPCs?**
-  A node that crashes and reboots could forget `votedFor` and vote for a second candidate in the same term, enabling two leaders in one term.
+1. Suppose you have a cluster of 5 independent servers storing the same data. Why do protocols like Raft require a **strict majority** (at least 3 out of 5) to agree on a change, rather than requiring all 5 servers, or just any 2 servers?
+2. In Go, if multiple **goroutines** are running concurrently and need to coordinate or share state, what is the difference between using a **channel** versus a **`sync.Mutex`**, and what happens if two goroutines read and write the same variable without either?
+3. Imagine a 3-node Raft cluster where **Node A** is currently the Leader, and **Node B** and **Node C** are Followers. Suddenly, a network cable is cut so Node A can no longer talk to B or C, while B and C can still talk to each other. What should happen on **both sides** of that split if a client sends a new write request to Node A, and what should happen between B and C?
+4. Given a Go snippet with a `Node` struct (`mu sync.Mutex`, `term int`), `BumpTerm()`, and a goroutine sending `n.term` over an unbuffered channel `ch`: what will happen when `main()` runs (does it compile, print something specific, deadlock, or panic), and **why**?
+5. Suppose in a 5-node Raft cluster, 1 node is compromised and starts **lying**—telling Node B it voted for B, while telling Node C it voted for C, or sending corrupted data. Does Raft's majority rule protect the cluster against that kind of "bad actor," or does Raft assume a narrower kind of failure? Why?
+6. Suppose you deploy a **4-node** cluster instead of a 5-node cluster: what is the minimum majority (quorum) size for 4 nodes, how many node failures can it survive, and why do production Raft clusters (like `etcd`) almost always use **odd** numbers like 3 or 5 instead of 4?
+7. In a 5-node cluster, suppose **Quorum A** (any 3 nodes) commits `x = 1`, and a minute later **Quorum B** (any 3 nodes) elects a new leader. Why is it **mathematically guaranteed** that at least one node in Quorum B knows about `x = 1`—and if 3 out of 5 nodes crash at the same time, does Raft sacrifice **safety** (returning wrong/stale data) or **liveness** (availability)? Why?
+8. In Go, there is no `enum` keyword. If we want to track whether a Raft node is a `Follower`, `Candidate`, or `Leader` inside a struct, how does idiomatic Go represent that, and what bug does that prevent compared to just using raw strings like `"follower"`?
+9. Suppose our `Raft` struct uses a `sync.Mutex` (`r.mu`) to protect its state (`currentTerm`, `role`, `log`, etc.), and a background goroutine wakes up to send `AppendEntries` heartbeats to all peers. What goes wrong if that goroutine calls `r.mu.Lock()`, and then **while still holding the lock**, sends the RPC over the network to a peer whose connection hangs for 5 seconds?
+10. Why must `NewRaft` explicitly set `votedFor: -1` instead of leaving it at Go's zero value (`0`)?
+11. In a real distributed system, why should `Raft` store `peers []int` (IDs/addresses) rather than `peers []*Raft` (direct memory pointers to other `Raft` structs)?
+12. If heartbeats keep arriving every `50ms` for an hour, what problem does `time.After(150 * time.Millisecond)` inside a `for { select { ... } }` loop cause, and how would you fix it in Go?
+13. In Go, how should we decouple `Raft` from the network so that we can test a 3-node cluster **in-memory** (and even simulate dropped packets/partitions) without changing `Raft`'s core logic when we later swap in real `net/rpc`?
+14. Suppose `startElection()` spawns a goroutine per peer to call `rf.transport.SendRequestVote(...)` in parallel, starting from `votes := 1` (self-vote). If Peer 2 and Peer 3 in a 5-node cluster both reply `VoteGranted == true` at the **exact same microsecond**, how do you prevent both a data race on `votes` AND accidentally transitioning `rf` to `Leader` twice (when `votes` hits `3` and then `4`)?
+15. Suppose all 3 nodes in a cluster boot at the exact same millisecond and all use the same fixed `150ms` election timeout. What happens at `t = 150ms`, and how does Raft solve it?
+16. Focusing just on **terms** and **`votedFor`**: under what conditions should Node B **grant** its vote to Candidate A (`RequestVote(term=1, candidateId=A)`), and what should B do if B's `currentTerm` is already `2`?
+17. What if Node B is **already** at `currentTerm = 1` (the *same* term as A, not lower) when `RequestVote(term=1, candidateId=A)` arrives? Should B reject it, or when can B grant it—and what if B already has `votedFor = C` in `term = 1`?
+18. Suppose Node B is a `Follower` with its election timer counting down: if B **rejects** a `RequestVote` (e.g., stale term), should B reset its election timer? If B **grants** a `RequestVote` (`VoteGranted = true`), should B reset its election timer then? Why?
+19. When a `Follower`'s randomized election timer fires, **what exact 4 state updates must it make (under `rf.mu.Lock()`) before unlocking and sending `RequestVote` RPCs to its peers?**
+20. Suppose Candidate A (at `term = 2`) sends `RequestVote` to peers B and C in parallel goroutines. Before B's reply arrives, A receives an `AppendEntries` heartbeat from a new Leader D and steps down to `Follower`. 10ms later, B's delayed `RequestVoteReply{Term: 2, VoteGranted: true}` finally arrives at A's goroutine. If A's reply handler doesn't re-check `rf.role == Candidate && rf.currentTerm == args.Term` after re-acquiring `rf.mu.Lock()`, what bug happens?
+21. When a Leader sends `AppendEntries` to replicate new entries to a Follower, it also sends `PrevLogIndex` and `PrevLogTerm` (the index and term of the entry *immediately before* the new ones). **Why does Raft include `PrevLogIndex` and `PrevLogTerm` instead of just sending the new entries?**
+22. Suppose Leader A has `nextIndex[B] = 5` for Follower B, so A sends `AppendEntries(PrevLogIndex=4, PrevLogTerm=2, Entries=[...])`. Follower B checks its log and sees that at index `4`, B's entry has `Term = 1` (or B doesn't have index `4` yet). What does B reply (`Success = ?`), what does Leader A do to `nextIndex[B]` next, and what should B do to its own conflicting entries once they finally find a matching `(PrevLogIndex, PrevLogTerm)`?
+23. Suppose Follower B already has matching entries `[1, 2, 3, 4]` in its log, and a **delayed/reordered** `AppendEntries` arrives with `PrevLogIndex = 1` and `Entries = [2]`. What does `rf.log = append(rf.log[:args.PrevLogIndex+1], args.Entries...)` do to entries `3` and `4`, and why is that dangerous?
+24. What goes wrong if `rf.commitIndex = args.LeaderCommit` is run unconditionally when `args.LeaderCommit` is `10` while this follower only has `5` entries in `rf.log`, or if a delayed RPC arrives with `args.LeaderCommit < rf.commitIndex`?
+25. In `AppendEntries`, when `args.Term >= rf.currentTerm` (a valid leader contacted us), should `rf.lastHeartbeat = time.Now()` be updated *even if* the `PrevLogIndex` check fails (`reply.Success = false`), or *only* when `reply.Success == true`? Why?
+26. Suppose Node A was partitioned, missed 5 committed writes, then reconnects and starts an election with a higher `Term`. Node B has those 5 committed writes. If Node B votes for Node A just because A's `Term` is higher, **what happens to those 5 committed writes once A becomes Leader?**
+27. Suppose Voter B's last log entry is `(Term: 3, Index: 4)`, and Candidate A's last log entry is `(Term: 2, Index: 10)` (A has *more* entries, `10` vs `4`, but a *lower* last term, `2` vs `3`). **Which log is more up-to-date in Raft—A's or B's—and why?**
+28. When `args.LastLogTerm == lastLogTerm`, why is the index check `>=` (at least as long) instead of strictly `>`?
+29. If `rf` is currently a **Leader** in `term = 2`, and receives `RequestVote` from a candidate with `args.Term = 3` whose log is **less up-to-date** than `rf`'s, does `rf` still step down to `Follower` and update `currentTerm = 3` even though it rejects the vote? Why?
+30. Suppose Leader A in `term = 4` sees an uncommitted entry at index `2` from **`term = 2`** (an old crashed leader's term) that is now replicated on a **majority** of servers (3 out of 5). Raft **forbids** Leader A from marking that `term = 2` entry as committed just by counting replicas. **Why? What could go wrong if Leader A directly committed an old-term (`term = 2`) entry by counting replicas?**
+31. What does Go's `-race` flag actually detect at runtime, and why is it essential for testing Raft?
+32. Suppose a Follower votes for Candidate A in `term = 2`, replies `VoteGranted = true`, and **1 millisecond later** loses power and reboots. If `votedFor` and `currentTerm` were only in RAM, **what safety violation could happen when that Follower comes back up?**
+33. Why did `len(rf.log) - 1` evaluate to `-1` right after `NewRaft`, and how do we fix it?
 
 ---
 
