@@ -217,15 +217,18 @@ func (rf *Raft) Start(command any) (index int, term int, isLeader bool) {
 }
 
 func (rf *Raft) ticker() {
+	// election time slightly random for each node
 	electionTimeout := time.Duration(150+rand.Intn(150)) * time.Millisecond
 	for !rf.killed() {
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond) // every 20ms
 
+		// locks to read node data and unlocks immediately after reading
 		rf.mu.Lock()
 		role := rf.role
 		elapsed := time.Since(rf.lastHeartbeat)
 		rf.mu.Unlock()
 
+		// the leader sends heartbeats, the followers wait for election timeout to start an election
 		if role == Leader {
 			rf.sendHeartbeats()
 			time.Sleep(30 * time.Millisecond)
@@ -237,6 +240,7 @@ func (rf *Raft) ticker() {
 }
 
 func (rf *Raft) startElection() {
+	// lock and update term, role, voted, lasy haeartbest, logs 
 	rf.mu.Lock()
 	rf.currentTerm++
 	rf.role = Candidate
@@ -252,6 +256,7 @@ func (rf *Raft) startElection() {
 	votes := 1
 	majority := len(peers)/2 + 1
 
+	// don't lock the mutex while sending requests
 	for _, peer := range peers {
 		if peer == rf.id {
 			continue
@@ -270,7 +275,7 @@ func (rf *Raft) startElection() {
 
 			rf.mu.Lock()
 			defer rf.mu.Unlock()
-
+			
 			if reply.Term > rf.currentTerm {
 				rf.currentTerm = reply.Term
 				rf.role = Follower
@@ -352,6 +357,7 @@ func (rf *Raft) sendHeartbeats() {
 				return
 			}
 
+			// reconfirm current leader status
 			if rf.role != Leader || rf.currentTerm != term {
 				return
 			}
@@ -382,6 +388,8 @@ func (rf *Raft) advanceCommitIndex() {
 				count++
 			}
 		}
+
+		// If majority has replicated the log its enough
 		if count >= majority {
 			rf.commitIndex = n
 			break
