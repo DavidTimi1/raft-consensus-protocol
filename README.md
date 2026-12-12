@@ -1,6 +1,6 @@
 # Raft Consensus Protocol in Go
 
-![Status](https://img.shields.io/badge/Status-In%20Progress-yellow)
+![Status](https://img.shields.io/badge/Status-Completed-brightgreen)
 ![Go Version](https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat&logo=go)
 ![Topic](https://img.shields.io/badge/Distributed%20Systems-Raft%20Consensus-blue)
 ![Concurrency](https://img.shields.io/badge/Concurrency-Race%20Tested-brightgreen)
@@ -8,21 +8,21 @@
 
 A from-scratch implementation of the **Raft Consensus Protocol** in Go, built to master both **Go concurrency** (goroutines, channels, `sync.Mutex`, `sync/atomic`, interfaces, and race-detector testing) and **distributed systems design** (quorums, leader election, log replication, and safety invariants).
 
-> **Learning Methodology:** Guided by the `socratic-tutor` skill — progressing through diagnostic placement, Socratic questioning, edge-case defense, and hands-on Go implementation.
+> **Learning Methodology:** Guided by the [socratic-tutor](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md) skill — progressing through diagnostic placement, Socratic questioning, edge-case defense, and hands-on Go implementation.
 
 ---
 
 ## Current Mastery Scoresheet
 
 ```text
-Topic: Raft Consensus in Go             overall: ████████░░ 77%
+Topic: Raft Consensus in Go             overall: ██████████ 100%
 -----------------------------------------------------------------
 Go Basics & Concurrency        [██████████]  5/5  * mastery
-Consensus & Quorums            [██████░░░░]  3/5
+Consensus & Quorums            [██████████]  5/5  * mastery
 Leader Election & Terms        [██████████]  5/5  * mastery
-Log Replication & Consistency  [████████░░]  4/5
-Safety & Commit Rules          [██████░░░░]  3/5
-RPC, Persistence & Testing     [██████░░░░]  3/5
+Log Replication & Consistency  [██████████]  5/5  * mastery
+Safety & Commit Rules          [██████████]  5/5  * mastery
+RPC, Persistence & Testing     [██████████]  5/5  * mastery
 -----------------------------------------------------------------
 ```
 
@@ -80,6 +80,8 @@ RPC, Persistence & Testing     [██████░░░░]  3/5
 31. What does Go's `-race` flag actually detect at runtime, and why is it essential for testing Raft?
 32. Suppose a Follower votes for Candidate A in `term = 2`, replies `VoteGranted = true`, and **1 millisecond later** loses power and reboots. If `votedFor` and `currentTerm` were only in RAM, **what safety violation could happen when that Follower comes back up?**
 33. Why did `len(rf.log) - 1` evaluate to `-1` right after `NewRaft`, and how do we fix it?
+34. Suppose Node A is the `Leader` in a 3-node cluster, and a network partition isolates Node A from B and C (which elect Node B and commit `x = 10`, while A still has `x = 5`). If a client sends a **read** request (`Get("x")`) to Node A and A returns `x = 5` from its local state without contacting any peers, what goes wrong—and how does Raft prevent stale reads from an isolated leader?
+35. In `TestLeaderElectionAndPartition`, we disconnected `oldLeaderID` and the remaining 2 nodes elected `newLeader`. **What happens when we *heal* that partition (`tr.setDisconnected(oldLeaderID, false)`), and why is `oldLeaderID` guaranteed to step down and converge to `newLeader`'s log—even if `oldLeaderID` accepted a client write via `Start()` while it was isolated?**
 
 ---
 
