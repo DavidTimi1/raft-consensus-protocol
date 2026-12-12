@@ -10,7 +10,7 @@ A from-scratch implementation of the **Raft Consensus Protocol** in Go, built to
 
 > **Learning Methodology:** Guided by the [socratic-tutor](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md) skill — progressing through diagnostic placement, Socratic questioning, edge-case defense, and hands-on Go implementation.
 
----
+
 
 ## Current Mastery Scoresheet
 
@@ -26,7 +26,6 @@ RPC, Persistence & Testing     [██████████]  5/5  * mastery
 -----------------------------------------------------------------
 ```
 
----
 
 ## Implemented Architecture (`raft.go` & `raft_test.go`)
 
@@ -43,7 +42,6 @@ RPC, Persistence & Testing     [██████████]  5/5  * mastery
   - `lastHeartbeat` reset on valid leader contact (even when `PrevLogIndex` mismatches, allowing log repair without spurious elections).
 - **Testing (`raft_test.go`)**: Unit tests verified with `go test -race -v ./...`.
 
----
 
 ## Fundamental Understanding: Study Questions
 
@@ -83,7 +81,7 @@ RPC, Persistence & Testing     [██████████]  5/5  * mastery
 34. Suppose Node A is the `Leader` in a 3-node cluster, and a network partition isolates Node A from B and C (which elect Node B and commit `x = 10`, while A still has `x = 5`). If a client sends a **read** request (`Get("x")`) to Node A and A returns `x = 5` from its local state without contacting any peers, what goes wrong—and how does Raft prevent stale reads from an isolated leader?
 35. In `TestLeaderElectionAndPartition`, we disconnected `oldLeaderID` and the remaining 2 nodes elected `newLeader`. **What happens when we *heal* that partition (`tr.setDisconnected(oldLeaderID, false)`), and why is `oldLeaderID` guaranteed to step down and converge to `newLeader`'s log—even if `oldLeaderID` accepted a client write via `Start()` while it was isolated?**
 
----
+36. 
 
 ## Running Tests
 
